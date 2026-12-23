@@ -2,7 +2,6 @@ require "logit"
 require "./context"
 require "awsm-ast"
 
-
 module Awsm::Validation
   # Main validator for WASM modules
   module Validator
