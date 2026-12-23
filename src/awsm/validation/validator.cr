@@ -68,7 +68,6 @@ module Awsm::Validation
     end
 
     # Validate a function body
-    @[Logit::Log]
     def validate_function(mod : AST::Module, func : AST::Function, func_idx : UInt32) : Nil
       # Get function type
       type_idx = mod.function_types[func_idx]
@@ -95,7 +94,6 @@ module Awsm::Validation
     end
 
     # Validate an expression (sequence of instructions)
-    @[Logit::Log(log_args: false)]
     def validate_expression(ctx : Context, expr : AST::Expression) : Nil
       expr.each do |instr|
         validate_instruction(ctx, instr)
