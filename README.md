@@ -2,11 +2,26 @@
 
 [![CI](https://github.com/awsm-cr/awsm-validator/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-validator/actions/workflows/ci.yml)
 
-Static WebAssembly 3.0 module validator for Crystal (type checking, stack discipline, index bounds, mutability, control-flow labels, constant expressions, SIMD, and v3 proposals).
+Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module` structures against the WebAssembly specification before instantiation or compilation, catching type mismatches, stack underflows, invalid indices, and structural errors early.
 
-Part of the [`awsm-cr`](https://github.com/awsm-cr) ecosystem.
+## Features & Capabilities
+
+- **Operand Stack & Type Checking (`Awsm::Validation::Validator`, `Awsm::Validation::Context`)**:
+  - Full polymorphic stack validation across `unreachable`, `br`, `br_if`, `br_table`, `return`, `block`, `loop`, and `if`/`else`
+  - Function signature & return arity/type validation (including multi-value returns)
+  - Instruction operand & result type checking for integer, floating-point, reference, SIMD, and Wasm 3.0 instructions
+- **Index Space & Structural Validation**:
+  - Verifies bounds on type, function, table, memory, global, tag, element, and data indices
+  - Enforces global immutability (`global.set` rejected on `const` globals)
+  - Validates branch label depths against active control frames
+  - Validates memory existence and alignment constraints on load/store instructions
+  - Validates constant expressions (globals, data/element offsets)
+- **Clear Diagnostics**:
+  - Raises `Awsm::Error::ValidationError` with descriptive error messages on any spec violation
 
 ## Installation
+
+Add `awsm-validator` to your `shard.yml`:
 
 ```yaml
 dependencies:
@@ -14,14 +29,30 @@ dependencies:
     github: awsm-cr/awsm-validator
 ```
 
+Run `shards install`.
+
 ## Usage
 
 ```crystal
 require "awsm-validator"
 require "awsm-wasm"
 
-mod = Awsm::Binary::Parser.parse(File.read("module.wasm").to_slice)
-Awsm::Validation::Validator.validate(mod) # raises Awsm::Error::ValidationError if invalid
+bytes = File.read("untrusted.wasm").to_slice
+mod = Awsm::Binary::Parser.parse(bytes)
+
+begin
+  Awsm::Validation::Validator.validate(mod)
+  puts "Module is valid!"
+rescue ex : Awsm::Error::ValidationError
+  STDERR.puts "Validation failed: #{ex.message}"
+end
+```
+
+## Development & Testing
+
+```bash
+crystal spec
+crystal tool format --check
 ```
 
 ## License
