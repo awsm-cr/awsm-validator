@@ -2,12 +2,44 @@ require "logit"
 require "./context"
 require "awsm-ast"
 
+# WebAssembly validation namespace containing `Validator` and supporting
+# stack/context types.
+#
+# ```
+# mod = Awsm::AST::Module.new
+# Awsm::Validation::Validator.validate(mod)
+# ```
 module Awsm::Validation
-  # Main validator for WASM modules
+  # Main validator for WebAssembly modules, functions, expressions, and
+  # instructions.
+  #
+  # Verifies type safety of function bodies, global initializers, and active
+  # element/data segment offset expressions against the WebAssembly
+  # specification.
+  #
+  # ```
+  # mod = Awsm::AST::Module.new
+  # Awsm::Validation::Validator.validate(mod)
+  # ```
   module Validator
     extend self
 
-    # Validate a complete module
+    # Validates a complete WebAssembly module.
+    #
+    # Checks every defined function body, global initializer constant
+    # expression, and active element/data segment offset expression.
+    #
+    # Parameters:
+    # - `mod`: the `AST::Module` to validate.
+    #
+    # Returns `Nil`.
+    # Raises `Error::ValidationError` (or a subclass such as
+    # `Error::TypeMismatch`) if validation fails.
+    #
+    # ```
+    # mod = Awsm::AST::Module.new
+    # Awsm::Validation::Validator.validate(mod)
+    # ```
     @[Logit::Log]
     def validate(mod : AST::Module) : Nil
       # Validate all function bodies
@@ -67,7 +99,20 @@ module Awsm::Validation
       end
     end
 
-    # Validate a function body
+    # Validates a single defined function body within `mod`.
+    #
+    # Builds the local variable environment from the function's parameter types
+    # and declared locals, pushes the function's control frame, validates all
+    # instructions in `func.body`, and pops the control frame to verify the
+    # return types.
+    #
+    # Parameters:
+    # - `mod`: the enclosing `AST::Module`.
+    # - `func`: the `AST::Function` whose body is validated.
+    # - `func_idx`: zero-based index into `mod.functions` (excluding imports).
+    #
+    # Returns `Nil`.
+    # Raises `Error::ValidationError` or a subclass if the function body is invalid.
     def validate_function(mod : AST::Module, func : AST::Function, func_idx : UInt32) : Nil
       # Get function type
       type_idx = mod.function_types[func_idx]
@@ -93,15 +138,35 @@ module Awsm::Validation
       ctx.pop_control
     end
 
-    # Validate an expression (sequence of instructions)
+    # Validates an expression (a sequence of instructions) within `ctx`.
+    #
+    # Parameters:
+    # - `ctx`: the active `Context` tracking operand and control stacks.
+    # - `expr`: the `AST::Expression` to validate.
+    #
+    # Returns `Nil`.
+    # Raises `Error::ValidationError` or a subclass if any instruction is invalid.
     def validate_expression(ctx : Context, expr : AST::Expression) : Nil
       expr.each do |instr|
         validate_instruction(ctx, instr)
       end
     end
 
-    # Validate a constant expression (for globals/offsets)
-    # Supports extended constant expressions (i32/i64 add/sub/mul) and v128.const
+    # Validates a constant expression used for global initializers or
+    # element/data segment offsets.
+    #
+    # Ensures every instruction is permitted in a constant expression (numeric
+    # and SIMD constants, `global.get`, `ref.null`, `ref.func`, and extended
+    # `i32`/`i64` `add`/`sub`/`mul`) and verifies that the expression produces
+    # `expected_type`.
+    #
+    # Parameters:
+    # - `mod`: the enclosing `AST::Module`.
+    # - `expr`: the constant `AST::Expression` to validate.
+    # - `expected_type`: the `Types::ValueType` the expression must evaluate to.
+    #
+    # Returns `Nil`.
+    # Raises `Error::ValidationError` or `Error::TypeMismatch` if invalid.
     def validate_constant_expression(mod : AST::Module, expr : AST::Expression, expected_type : Types::ValueType) : Nil
       expr.each do |instr|
         case instr
@@ -132,7 +197,17 @@ module Awsm::Validation
       temp_ctx.pop_control
     end
 
-    # Validate a single instruction
+    # Validates a single WebAssembly instruction against the current `ctx`.
+    #
+    # Pops the instruction's expected operand types from `ctx`, checks any
+    # index or immediate constraints, and pushes its result types.
+    #
+    # Parameters:
+    # - `ctx`: the active `Context`.
+    # - `instr`: the `AST::Instruction` to validate.
+    #
+    # Returns `Nil`.
+    # Raises `Error::ValidationError` or a subclass if validation fails.
     def validate_instruction(ctx : Context, instr : AST::Instruction) : Nil
       case instr
       when AST::SimpleInstruction
