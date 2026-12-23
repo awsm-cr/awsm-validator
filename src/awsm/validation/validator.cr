@@ -113,7 +113,7 @@ module Awsm::Validation
     #
     # Returns `Nil`.
     # Raises `Error::ValidationError` or a subclass if the function body is invalid.
-    def validate_function(mod : AST::Module, func : AST::Function, func_idx : UInt32) : Nil
+    private def validate_function(mod : AST::Module, func : AST::Function, func_idx : UInt32) : Nil
       # Get function type
       type_idx = mod.function_types[func_idx]
       func_type = mod.types[type_idx]
@@ -146,7 +146,7 @@ module Awsm::Validation
     #
     # Returns `Nil`.
     # Raises `Error::ValidationError` or a subclass if any instruction is invalid.
-    def validate_expression(ctx : Context, expr : AST::Expression) : Nil
+    private def validate_expression(ctx : Context, expr : AST::Expression) : Nil
       expr.each do |instr|
         validate_instruction(ctx, instr)
       end
@@ -167,7 +167,7 @@ module Awsm::Validation
     #
     # Returns `Nil`.
     # Raises `Error::ValidationError` or `Error::TypeMismatch` if invalid.
-    def validate_constant_expression(mod : AST::Module, expr : AST::Expression, expected_type : Types::ValueType) : Nil
+    private def validate_constant_expression(mod : AST::Module, expr : AST::Expression, expected_type : Types::ValueType) : Nil
       expr.each do |instr|
         case instr
         when AST::I32ConstInstruction, AST::I64ConstInstruction,
@@ -208,7 +208,7 @@ module Awsm::Validation
     #
     # Returns `Nil`.
     # Raises `Error::ValidationError` or a subclass if validation fails.
-    def validate_instruction(ctx : Context, instr : AST::Instruction) : Nil
+    private def validate_instruction(ctx : Context, instr : AST::Instruction) : Nil
       case instr
       when AST::SimpleInstruction
         validate_simple_instruction(ctx, instr)
