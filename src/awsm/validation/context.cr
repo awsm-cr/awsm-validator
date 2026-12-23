@@ -25,6 +25,7 @@ module Awsm::Validation
   # ctx.push_type(Awsm::Types::ValueType::I32)
   # ctx.pop_type(Awsm::Types::ValueType::I32)
   # ```
+  # :nodoc:
   class Context
     # The module being validated.
     getter module : AST::Module
@@ -317,6 +318,7 @@ module Awsm::Validation
   # stack.peek # => Awsm::Types::ValueType::I32
   # stack.pop  # => Awsm::Types::ValueType::I32
   # ```
+  # :nodoc:
   class TypeStack
     @stack : Array(Types::ValueType)
 
@@ -386,6 +388,7 @@ module Awsm::Validation
   # )
   # frame.kind # => Awsm::Validation::ControlFrame::Kind::Block
   # ```
+  # :nodoc:
   class ControlFrame
     # Discriminant identifying the kind of structured control construct for a
     # `ControlFrame`.
@@ -433,6 +436,7 @@ module Awsm::Validation
   # control_stack.push(frame)
   # control_stack.label(0_u32) # => frame
   # ```
+  # :nodoc:
   class ControlStack
     @stack : Array(ControlFrame)
 
