@@ -35,6 +35,8 @@ module Awsm::Validation
       context = ModuleContext.new(mod, types)
       mod.imports.each { |import| check_import(import, context) }
       mod.tags.each { |tag| check_tag(tag, context) }
+      # Anything after this may refer to functions.
+      mod.functions.each { |function| mod.types.func_type(function.type_idx) }
       check_globals(mod, context)
       mod.memories.each { |memory| check_memory(memory) }
       mod.tables.each { |table| check_table(table, mod, context) }

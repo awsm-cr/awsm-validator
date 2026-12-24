@@ -141,6 +141,11 @@ describe Awsm::Validation::Validator do
       end
     end
 
+    it "rejects references to functions of unknown type" do
+      mod = Awsm::Text::Parser.parse("(type (func)) (func (type 9)) (table 1 (ref null 0) (ref.func 0))")
+      expect_raises(Awsm::Error::InvalidTypeIndex) { Awsm::Validation::Validator.validate(mod) }
+    end
+
     it "bounds the size of types" do
       parameters = "i32 " * (Awsm::Validation::Validator::MAX_ARITY + 1)
       fields = "i32 " * (Awsm::Validation::Validator::MAX_FIELDS + 1)
