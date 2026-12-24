@@ -32,9 +32,8 @@ describe Awsm::Validation::Validator do
       WAT
       )
 
-      expect_raises(Awsm::Error::TypeMismatch) do
-        Awsm::Validation::Validator.validate(mod)
-      end
+      error = expect_raises(Awsm::Error::ValidationError, "function 0: ") { Awsm::Validation::Validator.validate(mod) }
+      error.cause.should be_a(Awsm::Error::TypeMismatch)
     end
 
     it "validates local variables" do
@@ -60,9 +59,8 @@ describe Awsm::Validation::Validator do
       WAT
       )
 
-      expect_raises(Awsm::Error::InvalidLocalIndex) do
-        Awsm::Validation::Validator.validate(mod)
-      end
+      error = expect_raises(Awsm::Error::ValidationError, "function 0: ") { Awsm::Validation::Validator.validate(mod) }
+      error.cause.should be_a(Awsm::Error::InvalidLocalIndex)
     end
 
     it "validates control flow" do
@@ -126,6 +124,52 @@ describe Awsm::Validation::Validator do
       expect_raises(Awsm::Error::ValidationError) do
         Awsm::Validation::Validator.validate(mod)
       end
+    end
+
+    it "checks definitions outside of functions" do
+      {
+        "(start 0)"                                                        => Awsm::Error::InvalidFunctionIndex,
+        "(memory 2 1)"                                                     => Awsm::Error::ValidationError,
+        "(memory 65537)"                                                   => Awsm::Error::ValidationError,
+        "(table 1 (ref func))"                                             => Awsm::Error::ValidationError,
+        "(global i32 (i64.const 0))"                                       => Awsm::Error::TypeMismatch,
+        "(func) (start 0) (export \"a\" (func 0)) (export \"a\" (func 0))" => Awsm::Error::ValidationError,
+        "(tag (result i32))"                                               => Awsm::Error::ValidationError,
+        "(type (sub final (func))) (type (sub 0 (func)))"                  => Awsm::Error::ValidationError,
+      }.each do |source, error|
+        expect_raises(error) { Awsm::Validation::Validator.validate(Awsm::Text::Parser.parse(source)) }
+      end
+    end
+
+    it "bounds the size of types" do
+      parameters = "i32 " * (Awsm::Validation::Validator::MAX_ARITY + 1)
+      fields = "i32 " * (Awsm::Validation::Validator::MAX_FIELDS + 1)
+      ["(type (func (param #{parameters})))", "(type (struct (field #{fields})))"].each do |source|
+        expect_raises(Awsm::Error::ValidationError) { Awsm::Validation::Validator.validate(Awsm::Text::Parser.parse(source)) }
+      end
+    end
+
+    it "accepts memories up to the largest size" do
+      pages = Awsm::Validation::Validator::MAX_PAGES64
+      mod = Awsm::Text::Parser.parse("(memory i64 0 #{pages}) (memory 0 #{Awsm::Validation::Validator::MAX_PAGES})")
+      Awsm::Validation::Validator.validate(mod)
+    end
+
+    it "resolves equal types of modules sharing a registry to the same type" do
+      registry = Awsm::Types::TypeRegistry.new
+      one = Awsm::Validation::Validator.validate(Awsm::Text::Parser.parse("(type (struct)) (type (func (param i32)))"), registry)
+      two = Awsm::Validation::Validator.validate(Awsm::Text::Parser.parse("(type (func (param i32)))"), registry)
+      one[1_u32].should be(two[0_u32])
+    end
+
+    it "handles nesting deeper than the parsers allow" do
+      body = [] of Awsm::AST::Instruction
+      100_000.times do
+        body = [Awsm::AST::BlockInstruction.new(Awsm::AST::Opcode::Block, Awsm::AST::BlockType.empty, body)] of Awsm::AST::Instruction
+      end
+      mod = Awsm::Text::Parser.parse("(func)")
+      mod.functions[0] = Awsm::AST::Function.new(0_u32, [] of Awsm::Types::ValueType, body)
+      Awsm::Validation::Validator.validate(mod)
     end
   end
 end

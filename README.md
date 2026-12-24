@@ -9,7 +9,7 @@ Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module`
 
 ## Features & Capabilities
 
-- **Operand Stack & Type Checking (`Awsm::Validation::Validator`, `Awsm::Validation::Context`)**:
+- **Operand Stack & Type Checking (`Awsm::Validation::Validator`)**:
   - Full polymorphic stack validation across `unreachable`, `br`, `br_if`, `br_table`, `return`, `block`, `loop`, and `if`/`else`
   - Function signature & return arity/type validation (including multi-value returns)
   - Instruction operand & result type checking for integer, floating-point, reference, SIMD, and Wasm 3.0 instructions
@@ -20,7 +20,9 @@ Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module`
   - Validates memory existence and alignment constraints on load/store instructions
   - Validates constant expressions (globals, data/element offsets)
 - **Clear Diagnostics**:
-  - Raises `Awsm::Error::ValidationError` with descriptive error messages on any spec violation
+  - Raises `Awsm::Error::ValidationError` with descriptive error messages on any spec violation. For a problem in a function the message names the function, and `cause` is the specific error
+- **Type Identity**:
+  - Returns the module's types resolved through an `Awsm::Types::TypeRegistry`, which modules can share to compare their types
 
 ## Installation
 
@@ -56,6 +58,9 @@ end
 ```bash
 crystal spec
 crystal tool format --check
+
+# Accept every valid and reject every invalid module of the official testsuite (needs wasm-tools)
+crystal build conformance/validate.cr -o validate && python3 conformance/run.py ./validate
 ```
 
 ## License

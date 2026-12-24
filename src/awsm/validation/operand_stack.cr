@@ -1,0 +1,128 @@
+module Awsm::Validation
+  # A structured control instruction whose body is being validated.
+  # :nodoc:
+  class ControlFrame
+    getter opcode : AST::Opcode
+    getter params : Array(Types::ValueType)
+    getter results : Array(Types::ValueType)
+    # Number of operands that belong to enclosing frames.
+    getter height : Int32
+    # Number of locals initialized before the frame was entered.
+    getter init_height : Int32
+    # Whether the rest of the body cannot be reached.
+    property? unreachable = false
+
+    @position = 0
+
+    def initialize(@opcode, @params, @results, @height, @init_height, @body : AST::Expression,
+                   @else_body : AST::Expression? = nil)
+    end
+
+    # The types a branch to this frame's label carries.
+    def label_types : Array(Types::ValueType)
+      @opcode.loop? ? @params : @results
+    end
+
+    def next_instruction : AST::Instruction?
+      @body[@position]?.tap { @position += 1 }
+    end
+
+    # The `else` branch still to be validated after this one.
+    getter else_body
+  end
+
+  # The operand and control stacks of the validation algorithm in the
+  # specification's appendix. Operands of unreachable code that were never
+  # pushed have the bottom type, which matches everything.
+  # :nodoc:
+  class OperandStack
+    getter frames = [] of ControlFrame
+    @operands = [] of Types::ValueType
+
+    def initialize(@types : Types::ResolvedTypes)
+    end
+
+    def height : Int32
+      @operands.size
+    end
+
+    def push(type : Types::ValueType) : Nil
+      @operands << type
+    end
+
+    def push(types : Array(Types::ValueType)) : Nil
+      @operands.concat(types)
+    end
+
+    # Removes and returns the topmost operand, whatever its type.
+    def pop : Types::ValueType
+      frame = @frames.last
+      return @operands.pop if @operands.size > frame.height
+      return Types::ValueType.bottom if frame.unreachable?
+      raise Error::TypeMismatch.new("an operand", "an empty stack")
+    end
+
+    # Removes the topmost operand, which must match *expected*, and returns
+    # its actual type.
+    def pop(expected : Types::ValueType) : Types::ValueType
+      type = pop
+      raise Error::TypeMismatch.new(expected.to_s, type.to_s) unless @types.matches?(type, expected)
+      type
+    end
+
+    # Removes operands matching *expected*, the last of which is on top.
+    def pop(expected : Array(Types::ValueType)) : Nil
+      expected.reverse_each { |type| pop(type) }
+    end
+
+    # Requires operands matching *expected* without removing or generalizing
+    # them.
+    def check(expected : Array(Types::ValueType)) : Nil
+      size = @operands.size
+      height = @frames.last.height
+      expected.reverse_each.with_index(1) do |type, depth|
+        if size - depth >= height
+          actual = @operands[size - depth]
+          raise Error::TypeMismatch.new(type.to_s, actual.to_s) unless @types.matches?(actual, type)
+        elsif !@frames.last.unreachable?
+          raise Error::TypeMismatch.new(type.to_s, "an empty stack")
+        end
+      end
+    end
+
+    # Removes a reference and returns its type. Raises for other operands.
+    def pop_reference : Types::RefType
+      type = pop
+      return Types::RefType.new(Types::HeapType.bottom, false) if type.bottom?
+      type.ref_type || raise Error::TypeMismatch.new("a reference", type.to_s)
+    end
+
+    # Marks the rest of the current frame as unreachable.
+    def unreachable : Nil
+      frame = @frames.last
+      @operands.truncate(0, frame.height)
+      frame.unreachable = true
+    end
+
+    # Enters *frame*, whose parameters must have been popped already.
+    def enter(frame : ControlFrame) : Nil
+      @frames << frame
+      push(frame.params)
+    end
+
+    # Leaves the innermost frame, which must have produced exactly its
+    # results, and returns it. The results are not pushed.
+    def leave : ControlFrame
+      frame = @frames.last
+      pop(frame.results)
+      raise Error::ValidationError.new("type mismatch: values remaining on stack at end of block") unless height == frame.height
+      @frames.pop
+    end
+
+    # The frame *depth* levels out from the innermost one.
+    def label(depth : UInt32) : ControlFrame
+      raise Error::InvalidLabelDepth.new(depth) unless depth < @frames.size
+      @frames[@frames.size - 1 - depth.to_i32]
+    end
+  end
+end
