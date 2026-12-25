@@ -19,14 +19,14 @@ describe "Threads" do
   it "checks the types of every atomic instruction" do
     Awsm::AST::AtomicOpcode.each do |opcode|
       # Not part of the threads proposal.
-      next if opcode.pause?
+      next if opcode.pause? || opcode.publish?
       type = opcode.value_type.to_s
       operands, result = case opcode.operation
-                         in .fence?, .pause? then { %w[], nil }
-                         in .load?           then { %w[i32], type }
-                         in .store?          then {["i32", type], nil}
-                         in .wait?           then {["i32", type, "i64"], "i32"}
-                         in .cmpxchg?        then {["i32", type, type], type}
+                         in .fence?, .pause?, .publish? then { %w[], nil }
+                         in .load?                      then { %w[i32], type }
+                         in .store?                     then {["i32", type], nil}
+                         in .wait?                      then {["i32", type, "i64"], "i32"}
+                         in .cmpxchg?                   then {["i32", type, type], type}
                          in .notify?, .add?, .sub?, .and?, .or?, .xor?, .xchg?
                            {["i32", type], type}
                          end

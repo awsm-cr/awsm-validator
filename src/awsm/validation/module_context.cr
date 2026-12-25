@@ -65,6 +65,7 @@ module Awsm::Validation
       raise Error::UnknownType.new(index) if index && index >= @types.size
       raise Error::ValidationError.new("type mismatch: bottom type") if type.bottom?
       require_proposal("shared types") if type.sharedness.try(&.shared?)
+      require_proposal("wait queues") if type.abstract_type.try(&.top.wait_queue?)
     end
 
     # Raises unless the module may use the shared-everything-threads proposal,
@@ -78,8 +79,8 @@ module Awsm::Validation
     def check(type : Types::ValueType, *, shared : Bool) : Nil
       check(type)
       return unless shared
-      require_proposal("shared tables, globals and segments")
-      raise Error::ValidationError.new("something shared must have a shared type, not #{type}") unless @types.shareable?(type)
+      require_proposal("shared or thread-local tables, globals and segments")
+      raise Error::ValidationError.new("something shared or thread-local must have a shared type, not #{type}") unless @types.shareable?(type)
     end
 
     def check(type : Types::ValueType) : Nil

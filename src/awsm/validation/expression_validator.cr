@@ -75,7 +75,7 @@ module Awsm::Validation
     end
 
     private def global(index : UInt32) : Types::GlobalType
-      @context.global(index).tap { |type| check_access(type.shared?, "global", index) }
+      @context.global(index).tap { |type| check_access(type.shared? || type.thread_local?, "global", index) }
     end
 
     private def table(index : UInt32) : Types::TableType
@@ -247,9 +247,21 @@ module Awsm::Validation
     end
 
     private def visit_atomic(instruction : AST::Instruction) : Nil
-      return visit_atomic_object(instruction) if instruction.is_a?(AST::AtomicObjectInstruction)
-      return @context.require_proposal("pause instructions") if instruction.is_a?(AST::AtomicPauseInstruction)
-      return unless instruction.is_a?(AST::AtomicMemInstruction)
+      case instruction
+      when AST::AtomicMemInstruction    then visit_atomic_memory(instruction)
+      when AST::AtomicObjectInstruction then visit_atomic_object(instruction)
+      when AST::WaitQueueInstruction    then visit_wait_queue(instruction)
+      when AST::AtomicPauseInstruction  then @context.require_proposal("pause instructions")
+      when AST::AtomicFenceInstruction  then @context.require_proposal("orderings") unless instruction.ordering.seq_cst?
+      when AST::PublishInstruction
+        @context.require_proposal("publish instructions")
+        @stack.push(Type.ref(@stack.pop_reference))
+      else raise Error::ValidationError.new("Unexpected instruction #{instruction.name}")
+      end
+    end
+
+    private def visit_atomic_memory(instruction : AST::AtomicMemInstruction) : Nil
+      @context.require_proposal("orderings") if instruction.ordering
       opcode, memarg = instruction.atomic_opcode, instruction.memarg
       address = check_memarg(memarg, opcode)
       unless memarg.align == access_size(opcode).trailing_zeros_count

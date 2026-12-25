@@ -2,6 +2,7 @@ require "./control_instructions"
 require "./bulk_instructions"
 require "./gc_instructions"
 require "./atomic_object_instructions"
+require "./wait_queue_instructions"
 
 module Awsm::Validation
   # Checks modules against the validation rules of WebAssembly 3.0.
@@ -107,7 +108,7 @@ module Awsm::Validation
       in AST::Import::FunctionImport then context.section.func_type(descriptor.type_idx)
       in AST::Import::TableImport    then check_table_type(descriptor.table_type, context)
       in AST::Import::MemoryImport   then check_memory(descriptor.mem_type)
-      in AST::Import::GlobalImport   then context.check(descriptor.global_type.value_type, shared: descriptor.global_type.shared?)
+      in AST::Import::GlobalImport   then check_global_type(descriptor.global_type, context)
       in AST::Import::TagImport      then check_tag(descriptor.tag_type, context)
       end
     end
@@ -136,11 +137,34 @@ module Awsm::Validation
     private def check_globals(mod : AST::Module, context : ModuleContext) : Nil
       visible = mod.import_global_count
       mod.globals.each do |global|
-        type = global.global_type.value_type
-        shared = global.global_type.shared?
-        context.check(type, shared: shared)
-        check_constant(global.init, type, context, visible, shared: shared)
+        type = global.global_type
+        check_global_type(type, context)
+        check_constant(global.init, type.value_type, context, visible, shared: type.shared? || type.thread_local?)
+        if type.thread_local? && !default?(global.init)
+          raise Error::ValidationError.new("a thread-local global must be initialized to the default of its type")
+        end
         visible += 1
+      end
+    end
+
+    # Every thread starts with the default value of a thread-local global.
+    private def check_global_type(type : Types::GlobalType, context : ModuleContext) : Nil
+      context.check(type.value_type, shared: type.shared? || type.thread_local?)
+      if type.thread_local? && !type.value_type.defaultable?
+        raise Error::ValidationError.new("a thread-local global needs a type with a default value, not #{type.value_type}")
+      end
+    end
+
+    # Whether an expression is the constant that memory full of zeros stands for.
+    private def default?(body : AST::Expression) : Bool
+      return false unless body.size == 1
+      case instruction = body.first
+      when AST::I32ConstInstruction, AST::I64ConstInstruction then instruction.value == 0
+      when AST::F32ConstInstruction                           then instruction.value.unsafe_as(UInt32) == 0
+      when AST::F64ConstInstruction                           then instruction.value.unsafe_as(UInt64) == 0
+      when AST::SimdConstInstruction                          then instruction.bytes.all?(&.zero?)
+      when AST::RefNullInstruction                            then true
+      else                                                         false
       end
     end
 
@@ -231,6 +255,7 @@ module Awsm::Validation
       when AST::GcTypeInstruction
         instruction.gc_opcode.in?(AST::GcOpcode::StructNew, AST::GcOpcode::StructNewDefault,
           AST::GcOpcode::ArrayNew, AST::GcOpcode::ArrayNewDefault)
+      when AST::WaitQueueInstruction then instruction.wait_opcode.waitqueue_new?
       else
         false
       end
