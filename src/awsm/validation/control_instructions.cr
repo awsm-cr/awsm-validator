@@ -52,6 +52,7 @@ module Awsm::Validation
       # Everything that a shared function can catch is shared. The proposal has not
       # decided yet what an unshared one gets when it catches everything.
       types, shared = clause.tag_idx.try { |tag| tag(tag) } || {NONE, @shared}
+      @work.try(&.spend(1 + types.size // 4))
       types += [Type.ref(Types::AbstractHeapType::Exn, false, shared ? Types::Sharedness::Shared : Types::Sharedness::Unshared)] if clause.kind.ref?
       label = @stack.label(clause.label_idx).label_types
       unless @types.matches?(Types::ResultType.new(types), Types::ResultType.new(label))
@@ -102,6 +103,7 @@ module Awsm::Validation
     private def visit_branch_table(instruction : AST::BrTableInstruction) : Nil
       @stack.pop(Type::I32)
       default = @stack.label(instruction.default_label).label_types
+      @work.try(&.spend(instruction.labels.size))
       # Large tables repeat few labels; checking each once keeps this linear.
       checked = Set(UInt32).new
       instruction.labels.each do |label|
@@ -164,6 +166,7 @@ module Awsm::Validation
 
     private def return_call(type : Types::FuncType) : Nil
       expected = @stack.frames.first.results
+      @work.try(&.spend(expected.size // 4))
       unless @types.matches?(type.results, Types::ResultType.new(expected))
         raise Error::TypeMismatch.new(expected.to_s, type.results.to_s)
       end

@@ -41,11 +41,17 @@ module Awsm::Validation
 
     # A *shared* function can only have operands that may be shared.
     def initialize(@types : Types::ResolvedTypes, @shared : Bool = false)
+      @work = Work.current?
     end
 
     private def check_shareable(type : Types::ValueType) : Nil
       return if !@shared || @types.shareable?(type)
       raise Error::ValidationError.new("shared functions cannot use values of the unshared type #{type}")
+    end
+
+    # Accounts for lists of types, which can be much longer than what refers to them.
+    private def spend(types : Array(Types::ValueType)) : Nil
+      @work.try(&.spend(types.size // 4)) if types.size >= 4
     end
 
     def height : Int32
@@ -63,6 +69,7 @@ module Awsm::Validation
     end
 
     def push(types : Array(Types::ValueType)) : Nil
+      spend(types)
       types.each { |type| check_shareable(type) } if @shared
       @operands.concat(types)
     end
@@ -86,12 +93,14 @@ module Awsm::Validation
 
     # Removes operands matching *expected*, the last of which is on top.
     def pop(expected : Array(Types::ValueType)) : Nil
+      spend(expected)
       expected.reverse_each { |type| pop(type) }
     end
 
     # Requires operands matching *expected* without removing or generalizing
     # them.
     def check(expected : Array(Types::ValueType)) : Nil
+      spend(expected)
       size = @operands.size
       height = @frames.last.height
       expected.reverse_each.with_index(1) do |type, depth|

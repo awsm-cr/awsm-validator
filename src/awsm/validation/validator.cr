@@ -45,6 +45,7 @@ module Awsm::Validation
     # finished, if *shared_everything* is set.
     def validate(mod : AST::Module, registry : Types::TypeRegistry = Types::TypeRegistry.new, *, shared_everything : Bool = false) : Types::ResolvedTypes
       check_counts(mod)
+      Work.spend(mod.types.size + mod.imports.size + mod.exports.size + mod.functions.size + mod.globals.size)
       mod.types.each { |type| check_size(type.composite) }
       types = registry.resolve(mod.types)
       context = ModuleContext.new(mod, types, shared_everything)
@@ -176,6 +177,7 @@ module Awsm::Validation
       locals = type.params.types + function.locals
       shared = context.section[function.type_idx].shared?
       function.locals.each { |local| context.check(local, shared: shared) } if shared
+      Work.spend(locals.size // 16)
       ExpressionValidator.new(context, locals, type.params.size, shared).validate(function.body, type.results.types)
     end
 

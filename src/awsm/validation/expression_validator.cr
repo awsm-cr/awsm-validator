@@ -23,6 +23,7 @@ module Awsm::Validation
     # what is shared too.
     def initialize(@context : ModuleContext, @locals : Array(Types::ValueType) = NONE, param_count = 0, @shared : Bool = false)
       @types = @context.types
+      @work = Work.current?
       @stack = OperandStack.new(@types, @shared)
       @initialized = @locals.map_with_index { |type, index| index < param_count || type.defaultable? }
     end
@@ -38,6 +39,7 @@ module Awsm::Validation
     def validate(body : AST::Expression, results : Array(Types::ValueType), & : AST::Instruction ->) : Nil
       @stack.enter(ControlFrame.new(AST::Opcode::Block, NONE, results, 0, 0, body))
       while frame = @stack.frames.last?
+        @work.try(&.spend(1))
         if instruction = frame.next_instruction
           yield instruction
           visit(instruction)
