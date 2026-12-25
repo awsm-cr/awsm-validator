@@ -74,6 +74,20 @@ module Awsm::Validation
       end
     end
 
+    # Operands after the address, and the result, of an atomic access.
+    def atomic(opcode : AST::AtomicOpcode) : {Array(Types::ValueType), Types::ValueType?}
+      type = opcode.value_type
+      case opcode.operation
+      in .fence?   then {[] of Types::ValueType, nil}
+      in .load?    then {[] of Types::ValueType, type}
+      in .store?   then {[type], nil}
+      in .wait?    then {[type, Type::I64], Type::I32}
+      in .cmpxchg? then {[type, type], type}
+      in .notify?, .add?, .sub?, .and?, .or?, .xor?, .xchg?
+        {[type], type}
+      end
+    end
+
     # Number and unpacked type of the lanes a lane instruction addresses.
     def lanes(opcode : AST::SimdOpcode) : {Int32, Types::ValueType}
       case opcode

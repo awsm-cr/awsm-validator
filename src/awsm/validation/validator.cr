@@ -125,6 +125,7 @@ module Awsm::Validation
 
     private def check_memory(type : Types::MemType) : Nil
       check_limits(type.limits, type.memory64? ? MAX_PAGES64 : MAX_PAGES, "memory size")
+      raise Error::ValidationError.new("shared memory must have maximum") if type.shared? && type.limits.max.nil?
     end
 
     private def check_table_type(type : Types::TableType, context : ModuleContext) : Nil

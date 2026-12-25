@@ -70,10 +70,11 @@ module Awsm::Validation
       when AST::F64ConstInstruction then @stack.push(Type::F64)
       else
         case instruction.opcode
-        when .fc_prefix?   then visit_bulk(instruction)
-        when .gc_prefix?   then visit_gc(instruction)
-        when .simd_prefix? then visit_vector(instruction)
-        else                    visit_control(instruction) || visit_other(instruction)
+        when .fc_prefix?     then visit_bulk(instruction)
+        when .gc_prefix?     then visit_gc(instruction)
+        when .simd_prefix?   then visit_vector(instruction)
+        when .atomic_prefix? then visit_atomic(instruction)
+        else                      visit_control(instruction) || visit_other(instruction)
         end
       end
     end
@@ -191,8 +192,21 @@ module Awsm::Validation
       end
     end
 
+    private def visit_atomic(instruction : AST::Instruction) : Nil
+      return unless instruction.is_a?(AST::AtomicMemInstruction)
+      opcode, memarg = instruction.atomic_opcode, instruction.memarg
+      address = check_memarg(memarg, opcode)
+      unless memarg.align == access_size(opcode).trailing_zeros_count
+        raise Error::ValidationError.new("atomic alignment must be natural")
+      end
+      operands, result = Signatures.atomic(opcode)
+      operands.reverse_each { |type| @stack.pop(type) }
+      @stack.pop(address)
+      @stack.push(result) if result
+    end
+
     # Returns the address type of the memory accessed.
-    private def check_memarg(memarg : AST::MemArg, opcode : AST::Opcode | AST::SimdOpcode) : Types::ValueType
+    private def check_memarg(memarg : AST::MemArg, opcode : AST::Opcode | AST::SimdOpcode | AST::AtomicOpcode) : Types::ValueType
       memory = @context.memory(memarg.mem_idx)
       if memarg.align > access_size(opcode).trailing_zeros_count
         raise Error::ValidationError.new("alignment must not be larger than natural")
@@ -201,7 +215,7 @@ module Awsm::Validation
       memory.index_type
     end
 
-    private def access_size(opcode : AST::Opcode | AST::SimdOpcode) : Int32
+    private def access_size(opcode : AST::Opcode | AST::SimdOpcode | AST::AtomicOpcode) : Int32
       opcode.access_size || raise Error::ValidationError.new("#{opcode.to_name} does not access memory")
     end
   end
