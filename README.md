@@ -1,8 +1,5 @@
 # awsm-validator
 
-> [!WARNING]
-> **Experimental.** It does **not** yet pass the full WebAssembly 3.0 testsuite. Progress is tracked by the [conformance suite](https://github.com/awsm-cr/awsm/tree/main/conformance).
-
 [![CI](https://github.com/awsm-cr/awsm-validator/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-validator/actions/workflows/ci.yml)
 
 Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module` structures against the WebAssembly specification before instantiation or compilation, catching type mismatches, stack underflows, invalid indices, and structural errors early.
