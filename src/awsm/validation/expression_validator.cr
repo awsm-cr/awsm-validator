@@ -27,6 +27,12 @@ module Awsm::Validation
       @initialized = @locals.map_with_index { |type, index| index < param_count || type.defaultable? }
     end
 
+    # The types of the operands that the current block has, for the block given to
+    # `#validate`.
+    def operands : Array(Types::ValueType)
+      @stack.operands
+    end
+
     # Checks that *body* produces *results*. The block sees every instruction
     # before it is checked.
     def validate(body : AST::Expression, results : Array(Types::ValueType), & : AST::Instruction ->) : Nil

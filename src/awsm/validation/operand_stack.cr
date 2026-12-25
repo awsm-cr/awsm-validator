@@ -52,6 +52,11 @@ module Awsm::Validation
       @operands.size
     end
 
+    # The types of the operands that the innermost frame has, from the bottom.
+    def operands : Array(Types::ValueType)
+      @operands[@frames.last.height..]
+    end
+
     def push(type : Types::ValueType) : Nil
       check_shareable(type)
       @operands << type
