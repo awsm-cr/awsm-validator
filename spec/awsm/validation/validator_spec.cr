@@ -178,3 +178,17 @@ describe Awsm::Validation::Validator do
     end
   end
 end
+
+describe "Limits on the size of a module" do
+  it "bounds how many memories and segments there are" do
+    mod = Awsm::AST::Module.new
+    100.times { mod.memories << Awsm::Types::MemType.new(Awsm::Types::Limits.new(0)) }
+    Awsm::Validation::Validator.validate(mod)
+    mod.memories << mod.memories[0]
+    expect_raises(Awsm::Error::ValidationError, "more than 100 memories") { Awsm::Validation::Validator.validate(mod) }
+
+    mod = Awsm::AST::Module.new
+    100_001.times { mod.data << Awsm::AST::Data.passive(Bytes.empty) }
+    expect_raises(Awsm::Error::ValidationError, "more than 100000 data segments") { Awsm::Validation::Validator.validate(mod) }
+  end
+end

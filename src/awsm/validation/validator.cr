@@ -20,6 +20,16 @@ module Awsm::Validation
     MAX_ARITY = 1000
     # Most fields a struct type may have.
     MAX_FIELDS = 10_000
+    # Most types, functions, imports, exports, globals or tags, each.
+    MAX_DEFINITIONS = 1_000_000
+    # Most element or data segments, each.
+    MAX_SEGMENTS = 100_000
+    # Most elements a segment may have.
+    MAX_ELEMENTS = 10_000_000
+    # Most memories.
+    MAX_MEMORIES = 100
+    # Most tables.
+    MAX_TABLES = 100_000
     # Most pages a memory with 32-bit addresses can have.
     MAX_PAGES = 1_u64 << 16
     # Most pages a memory with 64-bit addresses can have.
@@ -30,6 +40,7 @@ module Awsm::Validation
     # Returns the module's types as resolved through *registry*. Pass a
     # registry shared with other modules to be able to compare their types.
     def validate(mod : AST::Module, registry : Types::TypeRegistry = Types::TypeRegistry.new) : Types::ResolvedTypes
+      check_counts(mod)
       mod.types.each { |type| check_size(type.composite) }
       types = registry.resolve(mod.types)
       context = ModuleContext.new(mod, types)
@@ -50,6 +61,25 @@ module Awsm::Validation
       mod.start.try { |start| check_start(start, context) }
       check_exports(mod, context)
       types
+    end
+
+    # Bounds what a module can make an engine set up for a few bytes each.
+    private def check_counts(mod : AST::Module) : Nil
+      check_count("types", mod.types.size, MAX_DEFINITIONS)
+      check_count("imports", mod.imports.size, MAX_DEFINITIONS)
+      check_count("exports", mod.exports.size, MAX_DEFINITIONS)
+      check_count("functions", mod.import_func_count + mod.functions.size, MAX_DEFINITIONS)
+      check_count("globals", mod.import_global_count + mod.globals.size, MAX_DEFINITIONS)
+      check_count("tags", mod.import_tag_count + mod.tags.size, MAX_DEFINITIONS)
+      check_count("memories", mod.import_memory_count + mod.memories.size, MAX_MEMORIES)
+      check_count("tables", mod.import_table_count + mod.tables.size, MAX_TABLES)
+      check_count("data segments", mod.data.size, MAX_SEGMENTS)
+      check_count("element segments", mod.elements.size, MAX_SEGMENTS)
+      mod.elements.each { |segment| check_count("elements of a segment", segment.init.size, MAX_ELEMENTS) }
+    end
+
+    private def check_count(what : String, count : Int, limit : Int32) : Nil
+      raise Error::ValidationError.new("module has more than #{limit} #{what}") if count > limit
     end
 
     private def check_size(type : Types::CompositeType) : Nil
