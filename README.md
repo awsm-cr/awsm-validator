@@ -10,6 +10,7 @@ Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module`
   - Full polymorphic stack validation across `unreachable`, `br`, `br_if`, `br_table`, `return`, `block`, `loop`, and `if`/`else`
   - Function signature & return arity/type validation (including multi-value returns)
   - Instruction operand & result type checking for integer, floating-point, reference, SIMD, and Wasm 3.0 instructions, and for the atomic ones of the threads proposal
+  - The unfinished [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads) proposal with `shared_everything: true`. Without it, modules that use the proposal are invalid
 - **Index Space & Structural Validation**:
   - Verifies bounds on type, function, table, memory, global, tag, element, and data indices
   - Enforces global immutability (`global.set` rejected on `const` globals)
