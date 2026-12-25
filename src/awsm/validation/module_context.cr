@@ -7,7 +7,10 @@ module Awsm::Validation
     @spaces : AST::IndexSpaces
     @references = Set(UInt32).new
 
-    def initialize(@module : AST::Module, @types : Types::ResolvedTypes)
+    # Whether the module may use the shared-everything-threads proposal.
+    getter? shared_everything : Bool
+
+    def initialize(@module : AST::Module, @types : Types::ResolvedTypes, @shared_everything : Bool = false)
       @spaces = AST::IndexSpaces.new(@module)
       collect_references
     end
@@ -34,19 +37,17 @@ module Awsm::Validation
       @spaces.globals[index]? || raise Error::InvalidGlobalIndex.new(index)
     end
 
-    # Payload types of the tag at *index*.
-    def tag(index : UInt32) : Array(Types::ValueType)
-      type = @spaces.tags[index]? || raise Error::InvalidIndex.new("tag", index)
-      section.func_type(type.type_idx).params.types
+    # Type section index of the tag at *index*.
+    def tag(index : UInt32) : UInt32
+      (@spaces.tags[index]? || raise Error::InvalidIndex.new("tag", index)).type_idx
     end
 
-    # Reference type of the element segment at *index*.
-    def element(index : UInt32) : Types::ValueType
-      (@module.elements[index]? || raise Error::InvalidIndex.new("element segment", index)).elem_type
+    def element(index : UInt32) : AST::Element
+      @module.elements[index]? || raise Error::InvalidIndex.new("element segment", index)
     end
 
-    def check_data(index : UInt32) : Nil
-      raise Error::InvalidIndex.new("data segment", index) unless index < @module.data.size
+    def data(index : UInt32) : AST::Data
+      @module.data[index]? || raise Error::InvalidIndex.new("data segment", index)
     end
 
     # Requires the function at *index* to be mentioned outside of function
@@ -63,6 +64,22 @@ module Awsm::Validation
       index = type.type_index
       raise Error::UnknownType.new(index) if index && index >= @types.size
       raise Error::ValidationError.new("type mismatch: bottom type") if type.bottom?
+      require_proposal("shared types") if type.sharedness.try(&.shared?)
+    end
+
+    # Raises unless the module may use the shared-everything-threads proposal,
+    # which *what* is part of.
+    def require_proposal(what : String) : Nil
+      return if shared_everything?
+      raise Error::ValidationError.new("#{what} require the shared-everything-threads proposal")
+    end
+
+    # Checks *type* as part of something that may be shared.
+    def check(type : Types::ValueType, *, shared : Bool) : Nil
+      check(type)
+      return unless shared
+      require_proposal("shared tables, globals and segments")
+      raise Error::ValidationError.new("something shared must have a shared type, not #{type}") unless @types.shareable?(type)
     end
 
     def check(type : Types::ValueType) : Nil

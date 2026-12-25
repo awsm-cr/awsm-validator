@@ -1,6 +1,7 @@
 require "./control_instructions"
 require "./bulk_instructions"
 require "./gc_instructions"
+require "./atomic_object_instructions"
 
 module Awsm::Validation
   # Checks modules against the validation rules of WebAssembly 3.0.
@@ -39,11 +40,15 @@ module Awsm::Validation
     #
     # Returns the module's types as resolved through *registry*. Pass a
     # registry shared with other modules to be able to compare their types.
-    def validate(mod : AST::Module, registry : Types::TypeRegistry = Types::TypeRegistry.new) : Types::ResolvedTypes
+    #
+    # The module may only use the shared-everything-threads proposal, which is not
+    # finished, if *shared_everything* is set.
+    def validate(mod : AST::Module, registry : Types::TypeRegistry = Types::TypeRegistry.new, *, shared_everything : Bool = false) : Types::ResolvedTypes
       check_counts(mod)
       mod.types.each { |type| check_size(type.composite) }
       types = registry.resolve(mod.types)
-      context = ModuleContext.new(mod, types)
+      context = ModuleContext.new(mod, types, shared_everything)
+      check_proposal(mod.types, context) unless shared_everything
       mod.imports.each { |import| check_import(import, context) }
       mod.tags.each { |tag| check_tag(tag, context) }
       # Anything after this may refer to functions.
@@ -101,8 +106,22 @@ module Awsm::Validation
       in AST::Import::FunctionImport then context.section.func_type(descriptor.type_idx)
       in AST::Import::TableImport    then check_table_type(descriptor.table_type, context)
       in AST::Import::MemoryImport   then check_memory(descriptor.mem_type)
-      in AST::Import::GlobalImport   then context.check(descriptor.global_type.value_type)
+      in AST::Import::GlobalImport   then context.check(descriptor.global_type.value_type, shared: descriptor.global_type.shared?)
       in AST::Import::TagImport      then check_tag(descriptor.tag_type, context)
+      end
+    end
+
+    # Rejects types from the shared-everything-threads proposal.
+    private def check_proposal(types : Types::TypeSection, context : ModuleContext) : Nil
+      types.each do |type|
+        context.require_proposal("shared types") if type.shared?
+        case composite = type.composite
+        in Types::FuncType
+          composite.params.each { |param| context.check(param) }
+          composite.results.each { |result| context.check(result) }
+        in Types::StructType then composite.fields.each { |field| context.check(field.unpacked) }
+        in Types::ArrayType  then context.check(composite.element.unpacked)
+        end
       end
     end
 
@@ -117,8 +136,9 @@ module Awsm::Validation
       visible = mod.import_global_count
       mod.globals.each do |global|
         type = global.global_type.value_type
-        context.check(type)
-        check_constant(global.init, type, context, visible)
+        shared = global.global_type.shared?
+        context.check(type, shared: shared)
+        check_constant(global.init, type, context, visible, shared: shared)
         visible += 1
       end
     end
@@ -130,7 +150,7 @@ module Awsm::Validation
 
     private def check_table_type(type : Types::TableType, context : ModuleContext) : Nil
       type.elem_type.ref_type!
-      context.check(type.elem_type)
+      context.check(type.elem_type, shared: type.shared?)
       check_limits(type.limits, type.memory64? ? UInt64::MAX : UInt32::MAX.to_u64, "table size")
     end
 
@@ -144,7 +164,7 @@ module Awsm::Validation
       type = table.table_type
       check_table_type(type, context)
       if init = table.init
-        check_constant(init, type.elem_type, context, mod.import_global_count)
+        check_constant(init, type.elem_type, context, mod.import_global_count, shared: type.shared?)
       elsif !type.elem_type.defaultable?
         raise Error::ValidationError.new("type mismatch: table of non-nullable references needs an initializer")
       end
@@ -154,13 +174,15 @@ module Awsm::Validation
       type = context.section.func_type(function.type_idx)
       function.locals.each { |local| context.check(local) }
       locals = type.params.types + function.locals
-      ExpressionValidator.new(context, locals, type.params.size).validate(function.body, type.results.types)
+      shared = context.section[function.type_idx].shared?
+      function.locals.each { |local| context.check(local, shared: shared) } if shared
+      ExpressionValidator.new(context, locals, type.params.size, shared).validate(function.body, type.results.types)
     end
 
     private def check_element(element : AST::Element, context : ModuleContext) : Nil
       element.elem_type.ref_type!
-      context.check(element.elem_type)
-      element.init.each { |init| check_constant(init, element.elem_type, context) }
+      context.check(element.elem_type, shared: element.shared?)
+      element.init.each { |init| check_constant(init, element.elem_type, context, shared: element.shared?) }
       return unless element.mode.active?
       table = context.table(element.table_idx || 0_u32)
       unless context.types.matches?(element.elem_type, table.elem_type)
@@ -170,6 +192,7 @@ module Awsm::Validation
     end
 
     private def check_data(data : AST::Data, context : ModuleContext) : Nil
+      context.require_proposal("shared segments") if data.shared?
       return unless data.mode.active?
       check_offset(data.offset, context.memory(data.mem_idx || 0_u32).index_type, context)
     end
@@ -179,10 +202,11 @@ module Awsm::Validation
     end
 
     # Checks an expression that has to be evaluated during instantiation.
-    # Only the first *visible_globals* globals may be read.
+    # Only the first *visible_globals* globals may be read, and only *shared* ones
+    # to initialize something shared.
     private def check_constant(body : AST::Expression, type : Types::ValueType, context : ModuleContext,
-                               visible_globals : UInt32 = UInt32::MAX) : Nil
-      ExpressionValidator.new(context).validate(body, [type]) do |instruction|
+                               visible_globals : UInt32 = UInt32::MAX, *, shared : Bool = false) : Nil
+      ExpressionValidator.new(context, shared: shared).validate(body, [type]) do |instruction|
         raise Error::ValidationError.new("constant expression required") unless constant?(instruction)
         next unless instruction.is_a?(AST::VarInstruction)
         index = instruction.index
@@ -201,7 +225,7 @@ module Awsm::Validation
         instruction.opcode.in?(AST::Opcode::I32Add, AST::Opcode::I32Sub, AST::Opcode::I32Mul,
           AST::Opcode::I64Add, AST::Opcode::I64Sub, AST::Opcode::I64Mul)
       when AST::GcSimpleInstruction
-        instruction.gc_opcode.in?(AST::GcOpcode::RefI31, AST::GcOpcode::AnyConvertExtern, AST::GcOpcode::ExternConvertAny)
+        instruction.gc_opcode.in?(AST::GcOpcode::RefI31, AST::GcOpcode::RefI31Shared, AST::GcOpcode::AnyConvertExtern, AST::GcOpcode::ExternConvertAny)
       when AST::GcTypeInstruction
         instruction.gc_opcode.in?(AST::GcOpcode::StructNew, AST::GcOpcode::StructNewDefault,
           AST::GcOpcode::ArrayNew, AST::GcOpcode::ArrayNewDefault)

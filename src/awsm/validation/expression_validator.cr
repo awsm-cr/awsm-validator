@@ -18,10 +18,12 @@ module Awsm::Validation
     # Locals set since the function started, innermost frame last.
     @newly_initialized = [] of UInt32
 
-    # *locals* includes the parameters, of which there are *param_count*.
-    def initialize(@context : ModuleContext, @locals : Array(Types::ValueType) = NONE, param_count = 0)
+    # *locals* includes the parameters, of which there are *param_count*. Code
+    # that is *shared* may be run by several threads at once, so it can only use
+    # what is shared too.
+    def initialize(@context : ModuleContext, @locals : Array(Types::ValueType) = NONE, param_count = 0, @shared : Bool = false)
       @types = @context.types
-      @stack = OperandStack.new(@types)
+      @stack = OperandStack.new(@types, @shared)
       @initialized = @locals.map_with_index { |type, index| index < param_count || type.defaultable? }
     end
 
@@ -60,6 +62,40 @@ module Awsm::Validation
       @stack.enter(ControlFrame.new(opcode, params, results, @stack.height, @newly_initialized.size, body, else_body))
     end
 
+    private def check_access(shared : Bool, what : String, index : UInt32) : Nil
+      raise Error::ValidationError.new("shared functions cannot use the unshared #{what} #{index}") if @shared && !shared
+    end
+
+    private def global(index : UInt32) : Types::GlobalType
+      @context.global(index).tap { |type| check_access(type.shared?, "global", index) }
+    end
+
+    private def table(index : UInt32) : Types::TableType
+      @context.table(index).tap { |type| check_access(type.shared?, "table", index) }
+    end
+
+    private def memory(index : UInt32) : Types::MemType
+      @context.memory(index).tap { |type| check_access(type.shared?, "memory", index) }
+    end
+
+    # Signature of the function at *index*.
+    private def function_type(index : UInt32) : Types::FuncType
+      type = @context.function(index)
+      check_access(@context.section[type].shared?, "function", index)
+      @context.section.func_type(type)
+    end
+
+    # Reference type of the element segment at *index*.
+    private def element(index : UInt32) : Types::ValueType
+      segment = @context.element(index)
+      check_access(segment.shared?, "element segment", index)
+      segment.elem_type
+    end
+
+    private def check_data(index : UInt32) : Nil
+      check_access(@context.data(index).shared?, "data segment", index)
+    end
+
     private def visit(instruction : AST::Instruction) : Nil
       case instruction
       when AST::SimpleInstruction   then visit_simple(instruction.opcode)
@@ -96,11 +132,21 @@ module Awsm::Validation
       when .ref_as_non_null?
         @stack.push(Type.ref(@stack.pop_reference.with_nullable(false)))
       when .ref_eq?
-        2.times { @stack.pop(Type::EqRef) }
-        @stack.push(Type::I32)
-      when .throw_ref? then branch_always([Type::ExnRef])
-      else                  raise Error::ValidationError.new("Unexpected instruction #{opcode.to_name}")
+        visit_ref_eq
+      when .throw_ref?
+        @stack.pop_reference(:exn)
+        @stack.unreachable
+      else raise Error::ValidationError.new("Unexpected instruction #{opcode.to_name}")
       end
+    end
+
+    # Both operands have to be shared, or neither.
+    private def visit_ref_eq : Nil
+      first, second = {@stack.pop_reference(:eq), @stack.pop_reference(:eq)}.map { |type| @types.sharedness(type.heap_type) }
+      unless first.matches?(second) || second.matches?(first)
+        raise Error::ValidationError.new("type mismatch: ref.eq compares a shared reference with an unshared one")
+      end
+      @stack.push(Type::I32)
     end
 
     # `select` without a type only works on numbers and vectors, so that its
@@ -121,9 +167,9 @@ module Awsm::Validation
       index = instruction.index
       case instruction.opcode
       when .global_get?
-        @stack.push(@context.global(index).value_type)
+        @stack.push(global(index).value_type)
       when .global_set?
-        global = @context.global(index)
+        global = global(index)
         raise Error::ValidationError.new("global #{index} is immutable") unless global.mutable
         @stack.pop(global.value_type)
       else
@@ -155,7 +201,7 @@ module Awsm::Validation
         2.times { @stack.pop(type) }
         @stack.push(type)
       when AST::TableInstruction
-        table = @context.table(instruction.table_idx)
+        table = table(instruction.table_idx)
         if instruction.opcode.table_get?
           @stack.pop(table.index_type)
           @stack.push(table.elem_type)
@@ -165,7 +211,7 @@ module Awsm::Validation
         end
       when AST::MemoryInstruction then visit_memory_access(instruction)
       when AST::MemorySizeGrowInstruction
-        type = @context.memory(instruction.mem_idx).index_type
+        type = memory(instruction.mem_idx).index_type
         @stack.pop(type) if instruction.opcode.memory_grow?
         @stack.push(type)
       when AST::RefNullInstruction
@@ -193,6 +239,8 @@ module Awsm::Validation
     end
 
     private def visit_atomic(instruction : AST::Instruction) : Nil
+      return visit_atomic_object(instruction) if instruction.is_a?(AST::AtomicObjectInstruction)
+      return @context.require_proposal("pause instructions") if instruction.is_a?(AST::AtomicPauseInstruction)
       return unless instruction.is_a?(AST::AtomicMemInstruction)
       opcode, memarg = instruction.atomic_opcode, instruction.memarg
       address = check_memarg(memarg, opcode)
@@ -207,7 +255,7 @@ module Awsm::Validation
 
     # Returns the address type of the memory accessed.
     private def check_memarg(memarg : AST::MemArg, opcode : AST::Opcode | AST::SimdOpcode | AST::AtomicOpcode) : Types::ValueType
-      memory = @context.memory(memarg.mem_idx)
+      memory = memory(memarg.mem_idx)
       if memarg.align > access_size(opcode).trailing_zeros_count
         raise Error::ValidationError.new("alignment must not be larger than natural")
       end

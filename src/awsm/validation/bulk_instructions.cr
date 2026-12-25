@@ -12,16 +12,16 @@ module Awsm::Validation
         @stack.pop(signature.operand)
         @stack.push(signature.result)
       when AST::MemoryInitInstruction
-        address = @context.memory(instruction.mem_idx).index_type
-        @context.check_data(instruction.data_idx)
+        address = memory(instruction.mem_idx).index_type
+        check_data(instruction.data_idx)
         @stack.pop([address, Type::I32, Type::I32])
-      when AST::DataDropInstruction then @context.check_data(instruction.data_idx)
+      when AST::DataDropInstruction then check_data(instruction.data_idx)
       when AST::MemoryCopyInstruction
-        pop_copy(@context.memory(instruction.dest_mem).index_type, @context.memory(instruction.src_mem).index_type)
+        pop_copy(memory(instruction.dest_mem).index_type, memory(instruction.src_mem).index_type)
       when AST::MemoryFillInstruction
-        address = @context.memory(instruction.mem_idx).index_type
+        address = memory(instruction.mem_idx).index_type
         @stack.pop([address, Type::I32, address])
-      when AST::ElemDropInstruction then @context.element(instruction.elem_idx)
+      when AST::ElemDropInstruction then element(instruction.elem_idx)
       else                               visit_table_operation(instruction)
       end
     end
@@ -29,22 +29,22 @@ module Awsm::Validation
     private def visit_table_operation(instruction : AST::Instruction) : Nil
       case instruction
       when AST::TableInitInstruction
-        table = @context.table(instruction.table_idx)
-        check_element_type(@context.element(instruction.elem_idx), table)
+        table = table(instruction.table_idx)
+        check_element_type(element(instruction.elem_idx), table)
         @stack.pop([table.index_type, Type::I32, Type::I32])
       when AST::TableCopyInstruction
-        target = @context.table(instruction.dest_table)
-        source = @context.table(instruction.src_table)
+        target = table(instruction.dest_table)
+        source = table(instruction.src_table)
         check_element_type(source.elem_type, target)
         pop_copy(target.index_type, source.index_type)
       when AST::TableGrowInstruction
-        table = @context.table(instruction.table_idx)
+        table = table(instruction.table_idx)
         @stack.pop([table.elem_type, table.index_type])
         @stack.push(table.index_type)
       when AST::TableSizeInstruction
-        @stack.push(@context.table(instruction.table_idx).index_type)
+        @stack.push(table(instruction.table_idx).index_type)
       when AST::TableFillInstruction
-        table = @context.table(instruction.table_idx)
+        table = table(instruction.table_idx)
         @stack.pop([table.index_type, table.elem_type, table.index_type])
       else
         raise Error::ValidationError.new("Unexpected instruction #{instruction.name}")

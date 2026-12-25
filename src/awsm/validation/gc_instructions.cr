@@ -28,23 +28,27 @@ module Awsm::Validation
     private def visit_gc_simple(opcode : AST::GcOpcode) : Nil
       case opcode
       when .array_len?
-        @stack.pop(Type::ArrayRef)
+        @stack.pop_reference(:array)
         @stack.push(Type::I32)
       when .ref_i31?
         @stack.pop(Type::I32)
         @stack.push(Type.ref(Types::AbstractHeapType::I31, nullable: false))
+      when .ref_i31_shared?
+        @context.require_proposal("shared types")
+        @stack.pop(Type::I32)
+        @stack.push(Type.ref(Types::AbstractHeapType::I31, false, :shared))
       when .i31_get_s?, .i31_get_u?
-        @stack.pop(Type::I31Ref)
+        @stack.pop_reference(:i31)
         @stack.push(Type::I32)
-      when .any_convert_extern? then convert(Type::ExternRef, Types::AbstractHeapType::Any)
-      when .extern_convert_any? then convert(Type::AnyRef, Types::AbstractHeapType::Extern)
+      when .any_convert_extern? then convert(Types::AbstractHeapType::Extern, Types::AbstractHeapType::Any)
+      when .extern_convert_any? then convert(Types::AbstractHeapType::Any, Types::AbstractHeapType::Extern)
       else                           raise Error::ValidationError.new("Unexpected instruction #{opcode.to_name}")
       end
     end
 
-    private def convert(from : Types::ValueType, to : Types::AbstractHeapType) : Nil
-      nullable = @stack.pop(from).ref_type.try(&.nullable?) || false
-      @stack.push(Type.ref(to, nullable))
+    private def convert(from : Types::AbstractHeapType, to : Types::AbstractHeapType) : Nil
+      reference = @stack.pop_reference(from)
+      @stack.push(Type.ref(to, reference.nullable?, @types.sharedness(reference.heap_type)))
     end
 
     private def visit_gc_type(instruction : AST::GcTypeInstruction) : Nil
@@ -98,9 +102,9 @@ module Awsm::Validation
       element = creates ? array(type) : mutable_array(type)
       if opcode.array_new_data? || opcode.array_init_data?
         raise Error::ValidationError.new("array type is not numeric or vector") if element.unpacked.reference?
-        @context.check_data(instruction.seg_idx)
+        check_data(instruction.seg_idx)
       else
-        segment = @context.element(instruction.seg_idx)
+        segment = element(instruction.seg_idx)
         unless @types.matches?(segment.as(Types::StorageType), element.storage_type)
           raise Error::TypeMismatch.new(element.storage_type.to_s, segment.to_s)
         end
@@ -127,7 +131,7 @@ module Awsm::Validation
       heap_type = instruction.heap_type
       @context.check(heap_type)
       abstract_type = heap_type.type_index.try { |index| @types[index].abstract_type } || heap_type.abstract_type.not_nil!
-      @stack.pop(Type.ref(abstract_type.top))
+      @stack.pop(Type.ref(abstract_type.top, sharedness: @types.sharedness(heap_type)))
       test = instruction.gc_opcode.ref_test? || instruction.gc_opcode.ref_test_null?
       @stack.push(test ? Type::I32 : Type.ref(instruction.ref_type))
     end

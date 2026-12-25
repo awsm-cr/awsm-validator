@@ -39,7 +39,13 @@ module Awsm::Validation
     getter frames = [] of ControlFrame
     @operands = [] of Types::ValueType
 
-    def initialize(@types : Types::ResolvedTypes)
+    # A *shared* function can only have operands that may be shared.
+    def initialize(@types : Types::ResolvedTypes, @shared : Bool = false)
+    end
+
+    private def check_shareable(type : Types::ValueType) : Nil
+      return if !@shared || @types.shareable?(type)
+      raise Error::ValidationError.new("shared functions cannot use values of the unshared type #{type}")
     end
 
     def height : Int32
@@ -47,10 +53,12 @@ module Awsm::Validation
     end
 
     def push(type : Types::ValueType) : Nil
+      check_shareable(type)
       @operands << type
     end
 
     def push(types : Array(Types::ValueType)) : Nil
+      types.each { |type| check_shareable(type) } if @shared
       @operands.concat(types)
     end
 
@@ -65,6 +73,7 @@ module Awsm::Validation
     # Removes the topmost operand, which must match *expected*, and returns
     # its actual type.
     def pop(expected : Types::ValueType) : Types::ValueType
+      check_shareable(expected)
       type = pop
       raise Error::TypeMismatch.new(expected.to_s, type.to_s) unless @types.matches?(type, expected)
       type
@@ -95,6 +104,17 @@ module Awsm::Validation
       type = pop
       return Types::RefType.new(Types::HeapType.bottom, false) if type.bottom?
       type.ref_type || raise Error::TypeMismatch.new("a reference", type.to_s)
+    end
+
+    # Removes a reference to *expected* or a subtype, shared or not, and returns
+    # its type.
+    def pop_reference(expected : Types::AbstractHeapType) : Types::RefType
+      reference = pop_reference
+      supertype = Types::ValueType.ref(expected, sharedness: @types.sharedness(reference.heap_type))
+      unless @types.matches?(Types::ValueType.ref(reference), supertype)
+        raise Error::TypeMismatch.new(supertype.to_s, reference.to_s)
+      end
+      reference
     end
 
     # Marks the rest of the current frame as unreachable.

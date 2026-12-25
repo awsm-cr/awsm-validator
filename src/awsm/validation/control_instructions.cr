@@ -19,15 +19,15 @@ module Awsm::Validation
         enter(AST::Opcode::TryTable, params, results, instruction.body)
       when AST::BrInstruction      then visit_branch(instruction)
       when AST::BrTableInstruction then visit_branch_table(instruction)
-      when AST::CallInstruction    then call(@context.function_type(instruction.func_idx))
+      when AST::CallInstruction    then call(function_type(instruction.func_idx))
       when AST::CallRefInstruction then call(pop_callee(instruction.type_idx))
       when AST::CallIndirectInstruction
         call(pop_table_callee(instruction.table_idx, instruction.type_idx))
-      when AST::ReturnCallInstruction    then return_call(@context.function_type(instruction.func_idx))
+      when AST::ReturnCallInstruction    then return_call(function_type(instruction.func_idx))
       when AST::ReturnCallRefInstruction then return_call(pop_callee(instruction.type_idx))
       when AST::ReturnCallIndirectInstruction
         return_call(pop_table_callee(instruction.table_idx, instruction.type_idx))
-      when AST::ThrowInstruction then branch_always(@context.tag(instruction.tag_idx))
+      when AST::ThrowInstruction then branch_always(tag(instruction.tag_idx)[0])
       else                            return false
       end
       true
@@ -49,12 +49,22 @@ module Awsm::Validation
     end
 
     private def check_catch(clause : AST::CatchClause) : Nil
-      types = clause.tag_idx.try { |tag| @context.tag(tag) } || NONE
-      types += [Type.ref(Types::AbstractHeapType::Exn, nullable: false)] if clause.kind.ref?
+      # Everything that a shared function can catch is shared. The proposal has not
+      # decided yet what an unshared one gets when it catches everything.
+      types, shared = clause.tag_idx.try { |tag| tag(tag) } || {NONE, @shared}
+      types += [Type.ref(Types::AbstractHeapType::Exn, false, shared ? Types::Sharedness::Shared : Types::Sharedness::Unshared)] if clause.kind.ref?
       label = @stack.label(clause.label_idx).label_types
       unless @types.matches?(Types::ResultType.new(types), Types::ResultType.new(label))
         raise Error::TypeMismatch.new(label.to_s, types.to_s)
       end
+    end
+
+    # Payload types of the tag at *index*, and whether it is shared.
+    private def tag(index : UInt32) : {Array(Types::ValueType), Bool}
+      type = @context.tag(index)
+      shared = @context.section[type].shared?
+      check_access(shared, "tag", index)
+      {@context.section.func_type(type).params.types, shared}
     end
 
     private def visit_branch(instruction : AST::BrInstruction) : Nil
@@ -136,11 +146,13 @@ module Awsm::Validation
     end
 
     private def pop_table_callee(table_index : UInt32, type_index : UInt32) : Types::FuncType
-      table = @context.table(table_index)
-      unless @types.matches?(table.elem_type, Type::FuncRef)
+      table = table(table_index)
+      sharedness = @types.sharedness(table.elem_type.ref_type!.heap_type)
+      unless @types.matches?(table.elem_type, Type.ref(Types::AbstractHeapType::Func, sharedness: sharedness))
         raise Error::TypeMismatch.new("funcref", table.elem_type.to_s)
       end
       type = @context.section.func_type(type_index)
+      check_access(@context.section[type_index].shared?, "type", type_index)
       @stack.pop(table.index_type)
       type
     end
