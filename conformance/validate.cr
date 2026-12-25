@@ -1,10 +1,10 @@
-# Validates modules for run.py. Reads one request per line:
+# Validates modules for run.cr. Reads one request per line:
 #
 #   accept FILE    FILE must be valid
 #   reject FILE    FILE must decode, but fail validation
 #
 # Files ending in `.wat` are text, others binary. Prints a line for each
-# request that fails, and "done COUNT" at the end.
+# request that fails, and `DONE` and the request after each.
 require "../src/awsm-validator"
 require "awsm-wasm"
 require "awsm-wat"
@@ -22,10 +22,8 @@ rescue error
   "#{error.class}: #{error.message}"
 end
 
-count = 0
 STDIN.each_line do |line|
   action, path = line.split('\t')
-  count += 1
   check(action, path).try { |problem| puts "#{path}\t#{problem}" }
+  puts "DONE\t#{line}"
 end
-puts "done #{count}"

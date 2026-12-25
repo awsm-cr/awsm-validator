@@ -58,7 +58,7 @@ crystal spec
 crystal tool format --check
 
 # Accept every valid and reject every invalid module of the official testsuite (needs wasm-tools)
-crystal build conformance/validate.cr -o validate && python3 conformance/run.py ./validate
+crystal build conformance/validate.cr -o validate && crystal run conformance/run.cr -- ./validate
 ```
 
 ## License
