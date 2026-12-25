@@ -1,6 +1,6 @@
 module Awsm::Validation
-  # A structured control instruction whose body is being validated.
   # :nodoc:
+  # A structured control instruction whose body is being validated.
   class ControlFrame
     getter opcode : AST::Opcode
     getter params : Array(Types::ValueType)
@@ -31,10 +31,10 @@ module Awsm::Validation
     getter else_body
   end
 
+  # :nodoc:
   # The operand and control stacks of the validation algorithm in the
   # specification's appendix. Operands of unreachable code that were never
   # pushed have the bottom type, which matches everything.
-  # :nodoc:
   class OperandStack
     getter frames = [] of ControlFrame
     @operands = [] of Types::ValueType

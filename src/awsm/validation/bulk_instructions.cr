@@ -1,5 +1,6 @@
 require "./expression_validator"
 
+# Validation of core modules. See `Validation::Validator`.
 module Awsm::Validation
   # Bulk memory and table operations and vector instructions.
   class ExpressionValidator

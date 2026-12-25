@@ -1,7 +1,7 @@
 module Awsm::Validation
+  # :nodoc:
   # Operand and result types of the instructions whose type does not depend on
   # the module.
-  # :nodoc:
   module Signatures
     extend self
 

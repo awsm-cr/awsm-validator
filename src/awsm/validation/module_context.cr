@@ -1,7 +1,7 @@
 module Awsm::Validation
+  # :nodoc:
   # What instructions may refer to: the module's index spaces, its resolved
   # types and the functions `ref.func` can name.
-  # :nodoc:
   class ModuleContext
     getter types : Types::ResolvedTypes
     @spaces : AST::IndexSpaces

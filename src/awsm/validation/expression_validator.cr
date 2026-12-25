@@ -3,11 +3,11 @@ require "./operand_stack"
 require "./signatures"
 
 module Awsm::Validation
+  # :nodoc:
   # Type-checks a function body or constant expression.
   #
   # Blocks are kept on an explicit stack rather than recursed into, so nesting
   # depth is not limited by the native stack.
-  # :nodoc:
   class ExpressionValidator
     private alias Type = Types::ValueType
     private NONE = [] of Types::ValueType
