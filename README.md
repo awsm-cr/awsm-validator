@@ -9,12 +9,12 @@ Static WebAssembly 3.0 module validator in pure Crystal. Validates `AST::Module`
 - **Operand Stack & Type Checking (`Awsm::Validation::Validator`)**:
   - Full polymorphic stack validation across `unreachable`, `br`, `br_if`, `br_table`, `return`, `block`, `loop`, and `if`/`else`
   - Function signature & return arity/type validation (including multi-value returns)
-  - Instruction operand & result type checking for integer, floating-point, reference, SIMD, and Wasm 3.0 instructions
+  - Instruction operand & result type checking for integer, floating-point, reference, SIMD, and Wasm 3.0 instructions, and for the atomic ones of the threads proposal
 - **Index Space & Structural Validation**:
   - Verifies bounds on type, function, table, memory, global, tag, element, and data indices
   - Enforces global immutability (`global.set` rejected on `const` globals)
   - Validates branch label depths against active control frames
-  - Validates memory existence and alignment constraints on load/store instructions
+  - Validates memory existence and alignment constraints on load/store instructions, and that shared memories have a maximum
   - Validates constant expressions (globals, data/element offsets)
 - **Clear Diagnostics**:
   - Raises `Awsm::Error::ValidationError` with descriptive error messages on any spec violation. For a problem in a function the message names the function, and `cause` is the specific error
