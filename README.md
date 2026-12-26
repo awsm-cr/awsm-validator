@@ -30,6 +30,7 @@ Add `awsm-validator` to your `shard.yml`:
 dependencies:
   awsm-validator:
     github: awsm-cr/awsm-validator
+    version: ~> 0.1.0
 ```
 
 Run `shards install`.
