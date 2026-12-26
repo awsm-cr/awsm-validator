@@ -104,3 +104,8 @@ jobs:
 
       - name: Run the official testsuite
         run: ./run ./checker
+
+  engine:
+    uses: awsm-cr/awsm/.github/workflows/conformance.yml@main
+    with:
+      shard: awsm-validator
